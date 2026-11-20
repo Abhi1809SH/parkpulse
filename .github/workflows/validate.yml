@@ -53,5 +53,8 @@ jobs:
       - name: Test automatic update flow
         run: node scripts/test-update-control.mjs
 
+      - name: Test push subscription key renewal and preferences
+        run: node scripts/test-notification-control.mjs
+
       - name: Run ParkPulse static checks
         run: node scripts/validate-static.mjs

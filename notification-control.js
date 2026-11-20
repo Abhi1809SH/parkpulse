@@ -2,8 +2,11 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 
 const SUPABASE_URL='https://qogvbexjjipuduhppaup.supabase.co';
 const SUPABASE_KEY='sb_publishable_muMrKfVXCTNTT9pia2r7wg_4pyesv4g';
-export const VAPID_PUBLIC_KEY='BA0WHv4ec_-lVPa68dBdv5JRWMaVT_-rll9TTUZYx6b10CmKIoR09voq-9RJXTpjjZ-2y2-pk4ntTlf5iLyGs8w';
+export const VAPID_PUBLIC_KEY='BNWa2wvks1XgF4ye1eQ0K_zz52vqnuXqNJ7czI6biBAVXpeAJpOgUmjUEdhtuwA3LHlXnrg8YiQAo8kfAic2Aa4';
 const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const PUSH_KEY_MARKER='parkpulse.pushVapidKey';
+const PUSH_PENDING_PREFERENCES='parkpulse.pendingPushPreferences';
+let migrationPromise=null;
 
 function toast(message){
   const el=document.getElementById('toast');
@@ -25,6 +28,22 @@ export function pushSupported(env=globalThis){
   return !!(env.Notification&&env.navigator?.serviceWorker&&env.PushManager);
 }
 
+export function subscriptionUsesCurrentVapidKey(subscription){
+  if(!subscription)return false;
+  const applicationServerKey=subscription.options?.applicationServerKey;
+  if(applicationServerKey){
+    const actual=new Uint8Array(applicationServerKey);
+    const expected=urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    return actual.length===expected.length&&actual.every((byte,index)=>byte===expected[index]);
+  }
+  // Some Web Push implementations do not expose the key; remember successful registrations.
+  try{return localStorage.getItem(PUSH_KEY_MARKER)===VAPID_PUBLIC_KEY}catch{return false}
+}
+
+function rememberCurrentVapidKey(){
+  try{localStorage.setItem(PUSH_KEY_MARKER,VAPID_PUBLIC_KEY)}catch{}
+}
+
 function ensurePreferenceUI(){
   if(document.getElementById('notificationPreferences'))return;
   const row=document.getElementById('notificationPermissionBtn')?.closest('.profileRow');
@@ -37,7 +56,9 @@ function ensurePreferenceUI(){
   const style=document.createElement('style');
   style.textContent='.notificationPreferences{padding:10px 15px 14px 65px;border-top:1px solid var(--line);background:#fcfbff}.notificationPrefLabel{display:block;font-size:8px;font-weight:900;letter-spacing:.1em;color:#aaa5b4;margin-bottom:7px}.notificationPrefButtons{display:flex;gap:6px;flex-wrap:wrap}.notificationPrefButtons button{padding:7px 10px;border-radius:99px;background:#f2f0f7;color:#777184;font-size:9px;font-weight:850;border:1px solid var(--line)}.notificationPrefButtons button.on{background:#eeeaff;color:#5f4dd1;border-color:#d9d1ff}@media(max-width:390px){.notificationPreferences{padding-left:61px}}';
   document.head.appendChild(style);
-  prefs.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>setNotificationPreference(button.dataset.pref)));
+  prefs.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
+    setNotificationPreference(button.dataset.pref).catch(()=>toast('Could not save alert preferences. Please try again.'));
+  }));
 }
 
 function setPreferenceUI(carAlerts=true,bikeAlerts=true,enabled=false){
@@ -105,9 +126,47 @@ async function saveSubscription(subscription){
 
 async function loadPreferences(endpoint){
   const {data,error}=await supabase.rpc('get_my_push_preferences',{p_endpoint:endpoint});
-  if(error)return {car_alerts:true,bike_alerts:true};
+  if(error)throw error;
   const row=Array.isArray(data)?data[0]:data;
   return row||{car_alerts:true,bike_alerts:true};
+}
+
+async function restorePendingPreferences(endpoint,fallback=null){
+  let preferences=fallback;
+  try{
+    const saved=localStorage.getItem(PUSH_PENDING_PREFERENCES);
+    if(saved)preferences=JSON.parse(saved);
+  }catch{}
+  if(!preferences)return;
+  const {data,error}=await supabase.rpc('set_my_push_preferences',{
+    p_endpoint:endpoint,
+    p_car_alerts:preferences.car_alerts!==false,
+    p_bike_alerts:preferences.bike_alerts!==false
+  });
+  if(error||data!==true)throw error||new Error('PUSH_PREFERENCES_RESTORE_FAILED');
+  try{localStorage.removeItem(PUSH_PENDING_PREFERENCES)}catch{}
+}
+
+async function ensureCurrentSubscription(reg,subscription){
+  if(!subscription||subscriptionUsesCurrentVapidKey(subscription))return subscription;
+  if(migrationPromise)return migrationPromise;
+  migrationPromise=(async()=>{
+    const oldEndpoint=subscription.endpoint;
+    const preferences=await loadPreferences(oldEndpoint);
+    try{localStorage.setItem(PUSH_PENDING_PREFERENCES,JSON.stringify(preferences))}catch{}
+    if(!await subscription.unsubscribe())throw new Error('OLD_PUSH_UNSUBSCRIBE_FAILED');
+    const replacement=await reg.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    });
+    await saveSubscription(replacement);
+    await restorePendingPreferences(replacement.endpoint,preferences);
+    const {error:removeError}=await supabase.rpc('remove_my_push_subscription',{p_endpoint:oldEndpoint});
+    if(removeError)console.warn('Could not remove previous push endpoint',removeError);
+    rememberCurrentVapidKey();
+    return replacement;
+  })();
+  try{return await migrationPromise}finally{migrationPromise=null}
 }
 
 export async function setNotificationPreference(preference){
@@ -135,17 +194,22 @@ export async function refreshNotificationStatus(){
   if(!pushSupported()){setUI('unsupported');return 'unsupported'}
   if(Notification.permission==='denied'){setUI('blocked');return 'blocked'}
   try{
+    const {data:{session}}=await supabase.auth.getSession();
+    if(!session){setUI('disabled');return 'disabled'}
     const reg=await registration();
-    const sub=await reg.pushManager.getSubscription();
+    let sub=await reg.pushManager.getSubscription();
     if(!sub){setUI('disabled');return 'disabled'}
+    if(Notification.permission!=='granted'){setUI('disabled');return 'disabled'}
+    sub=await ensureCurrentSubscription(reg,sub);
     const {data,error}=await supabase.rpc('has_my_push_subscription',{p_endpoint:sub.endpoint});
-    if(error||data!==true){
-      try{await saveSubscription(sub)}catch{}
-    }
+    if(error)throw error;
+    if(data!==true)await saveSubscription(sub);
+    await restorePendingPreferences(sub.endpoint);
     const preferences=await loadPreferences(sub.endpoint);
     setUI('enabled',preferences);
     return 'enabled';
-  }catch{
+  }catch(error){
+    console.warn('Notification registration needs attention',error);
     setUI('disabled');
     return 'disabled';
   }
@@ -161,10 +225,14 @@ export async function enableNotifications(){
   }
   const reg=await registration();
   let sub=await reg.pushManager.getSubscription();
-  if(!sub){
+  if(sub){
+    sub=await ensureCurrentSubscription(reg,sub);
+  }else{
     sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(VAPID_PUBLIC_KEY)});
   }
   await saveSubscription(sub);
+  await restorePendingPreferences(sub.endpoint);
+  rememberCurrentVapidKey();
   const preferences=await loadPreferences(sub.endpoint);
   setUI('enabled',preferences);
   return true;
@@ -209,11 +277,14 @@ export function installNotificationControl(){
   ensurePreferenceUI();
   btn.onclick=toggleNotifications;
   const version=document.querySelector('.appVersion');
-  if(version)version.textContent='ParkPulse · Version 22';
+  if(version)version.textContent='ParkPulse · Version 23';
   setTimeout(refreshNotificationStatus,800);
   window.addEventListener('pageshow',refreshNotificationStatus);
   window.addEventListener('focus',refreshNotificationStatus);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshNotificationStatus()});
+  supabase.auth.onAuthStateChange((event,session)=>{
+    if(event==='SIGNED_IN'&&session)setTimeout(refreshNotificationStatus,0);
+  });
   return true;
 }
 
