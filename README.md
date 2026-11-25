@@ -22,6 +22,7 @@ ParkPulse is a mobile-first installable workplace parking PWA for **5 car spaces
 - When a user checks out of a car space, subscribed users other than that user receive a **Space available** notification with the new free count.
 - The scheduled daily reset does not send a burst of parking notifications.
 - Background notifications use standards-based Web Push. On supported iPhones, ParkPulse must be installed to the Home Screen and notification permission must be granted.
+- Version 24 fixes notification tap navigation to open the ParkPulse dashboard instead of GitHub Pages 404, including previously delivered notifications after service-worker update.
 - Version 23 restores the secure Web Push sender configuration and automatically renews earlier device subscriptions when users reopen ParkPulse. Existing Car/Bike choices are retained during renewal; no new notification permission prompt should be needed if permission is still granted.
 
 ## Architecture

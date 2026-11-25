@@ -277,7 +277,7 @@ export function installNotificationControl(){
   ensurePreferenceUI();
   btn.onclick=toggleNotifications;
   const version=document.querySelector('.appVersion');
-  if(version)version.textContent='ParkPulse · Version 23';
+  if(version)version.textContent='ParkPulse · Version 24';
   setTimeout(refreshNotificationStatus,800);
   window.addEventListener('pageshow',refreshNotificationStatus);
   window.addEventListener('focus',refreshNotificationStatus);

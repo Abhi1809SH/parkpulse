@@ -45,17 +45,18 @@ check(notificationControl.includes("data-pref=\"car\"") && notificationControl.i
 check(notificationControl.includes('await sub.unsubscribe()'),'Notification disable flow unsubscribes the current device');
 check(sw.includes("addEventListener('push'") && sw.includes('showNotification'),'Service worker displays background push notifications');
 check(sw.includes("addEventListener('notificationclick'") && sw.includes('openWindow'),'Notification taps reopen ParkPulse');
+check(sw.includes('self.registration.scope') && sw.includes('new URL(\'./\',self.registration.scope)'),'Notification taps use PWA scope, not github.io root');
 
-check(version.version==='23','Release marker reports version 23');
-check(updateControl.includes("APP_VERSION='23'") && updateControl.includes("cache:'no-store'") && updateControl.includes("location.reload()"),'Automatic updater is aligned to version 23 and bypasses cache');
+check(version.version==='24','Release marker reports version 24');
+check(updateControl.includes("APP_VERSION='24'") && updateControl.includes("cache:'no-store'") && updateControl.includes("location.reload()"),'Automatic updater is aligned to version 24 and bypasses cache');
 check(updateControl.includes('UPDATE_CHECK_MS=15000'),'Automatic updater checks for releases every 15 seconds');
-check(html.includes('update-control.js?v=23'),'Automatic update control is loaded');
-check(html.includes('location-control.js?v=23'),'Persistent location control is loaded');
-check(html.includes('notification-control.js?v=23'),'Parking notification control is loaded');
-check(html.includes('ParkPulse · Version 23'),'Profile displays the running app version');
-check(html.includes('app.js?v=23'),'HTML points at current JavaScript release');
-check(html.includes('app.css?v=23'),'HTML points at current CSS release');
-check(sw.includes("const CACHE='parkpulse-v23'"),'Service worker cache version matches release');
+check(html.includes('update-control.js?v=24'),'Automatic update control is loaded');
+check(html.includes('location-control.js?v=24'),'Persistent location control is loaded');
+check(html.includes('notification-control.js?v=24'),'Parking notification control is loaded');
+check(html.includes('ParkPulse · Version 24'),'Profile displays the running app version');
+check(html.includes('app.js?v=24'),'HTML points at current JavaScript release');
+check(html.includes('app.css?v=24'),'HTML points at current CSS release');
+check(sw.includes("const CACHE='parkpulse-v24'"),'Service worker cache version matches release');
 check(sw.includes("'./parking-location.js'") && sw.includes("'./location-control.js'") && sw.includes("'./notification-control.js'") && sw.includes("'./update-control.js'") && sw.includes("'./version.json'"),'Service worker includes location, notification and update assets');
 check(sw.includes('client.navigate(client.url)'),'New service worker refreshes open ParkPulse clients');
 check(sw.includes("fetch(request,{cache:'no-store'})"),'Core asset refresh is network-first');

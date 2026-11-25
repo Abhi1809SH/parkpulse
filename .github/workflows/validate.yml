@@ -56,5 +56,8 @@ jobs:
       - name: Test push subscription key renewal and preferences
         run: node scripts/test-notification-control.mjs
 
+      - name: Test tapping notifications opens the dashboard
+        run: node scripts/test-notification-navigation.mjs
+
       - name: Run ParkPulse static checks
         run: node scripts/validate-static.mjs
