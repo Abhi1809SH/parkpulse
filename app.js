@@ -4,7 +4,7 @@ const SUPABASE_URL='https://qogvbexjjipuduhppaup.supabase.co';
 const SUPABASE_KEY='sb_publishable_muMrKfVXCTNTT9pia2r7wg_4pyesv4g';
 const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
-const state={user:null,profile:null,spaces:[],sessions:[],synced:false,online:navigator.onLine,loadSeq:0,channel:null,parkingType:'car',claiming:null,loading:false,location:null};
+const state={user:null,profile:null,spaces:[],sessions:[],synced:false,online:navigator.onLine,loadSeq:0,channel:null,parkingType:'car',claiming:null,loading:false,location:null,adminRecoveryRequestId:null,adminRecoveryConfirmed:false,adminRecoveryAccessUserId:null,adminRecoveryAccessSeq:0};
 let refreshTimer=null,heartbeatTimer=null;
 const HEARTBEAT_MS=15000;
 const LOCATION_MAX_AGE_MS=120000;
@@ -29,7 +29,8 @@ async function getParkingLocation(){if(!locationUsageEnabled())throw new Error('
 async function prewarmLocation(){if(!locationUsageEnabled()){setLocationPermissionUI('disabled');return}if(!navigator.geolocation||!navigator.permissions?.query)return;try{const permission=await navigator.permissions.query({name:'geolocation'});setLocationPermissionUI(permission.state);if(permission.state==='granted')getParkingLocation().catch(()=>{})}catch{}}
 async function phoneAuth(payload){const r=await fetch(`${SUPABASE_URL}/functions/v1/phone-auth`,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify(payload)});let data={};try{data=await r.json()}catch{}return {ok:r.ok,data,status:r.status}}
 async function acceptSession(s){if(!s?.access_token||!s?.refresh_token)throw new Error('SESSION_MISSING');const {error}=await supabase.auth.setSession({access_token:s.access_token,refresh_token:s.refresh_token});if(error)throw error}
-function showRecoveryCode(code){$('shownRecoveryCode').value=code;$('recoveryModal').classList.remove('hidden')}
+function clearRecoveryCode(){$('shownRecoveryCode').value='';$('recoveryModal').classList.add('hidden')}
+function showRecoveryCode(code,{admin=false}={}){$('recoveryEyebrow').textContent=admin?'ADMIN RECOVERY':'SAVE THIS CODE';$('recoveryTitle').textContent=admin?'Employee recovery code':'Your recovery code';$('recoveryCopy').textContent=admin?'Deliver this code only to the verified employee through your approved private channel. It will not be shown again.':'Keep this somewhere safe. You\'ll need it if you ever forget your password.';$('savedRecoveryBtn').textContent=admin?'I\'ve delivered it — close':'I\'ve saved it — continue';$('shownRecoveryCode').value=code;$('recoveryModal').classList.remove('hidden')}
 function showAuth(mode='login'){
   ['loginStep','signupStep','recoverStep','adminStep'].forEach(id=>$(id).classList.add('hidden'));
   $('loginTab').classList.remove('on');$('signupTab').classList.remove('on');$('adminModeBtn').classList.remove('hidden');
@@ -44,10 +45,92 @@ async function login(){const phone=cleanPhone($('loginPhone').value),password=$(
 async function signup(){const name=$('signupName').value.trim(),phone=cleanPhone($('signupPhone').value),password=$('signupPassword').value,password2=$('signupPassword2').value;if(name.length<2)return setAuthStatus('Enter your name.',true);if(!phone)return setAuthStatus('Enter a valid mobile number.',true);if(!validPassword(password))return setAuthStatus('Use at least 8 characters for your password.',true);if(password!==password2)return setAuthStatus('The passwords do not match.',true);$('signupBtn').disabled=true;setAuthStatus('Creating your account…');try{const {ok,data}=await phoneAuth({action:'signup',name,phone,password});if(!ok){if(data.error==='PHONE_ALREADY_REGISTERED')return setAuthStatus('An account already exists for this mobile number. Sign in or use Forgot password.',true);if(data.error==='WEAK_PASSWORD')return setAuthStatus('Use at least 8 characters for your password.',true);return setAuthStatus('Could not create the account. Please try again.',true)}await acceptSession(data.session);if(data.recovery_code)showRecoveryCode(data.recovery_code)}catch(e){console.error(e);setAuthStatus('Could not create the account. Please try again.',true)}finally{$('signupBtn').disabled=false}}
 async function recover(){const phone=cleanPhone($('recoverPhone').value),code=$('recoveryCode').value.trim(),password=$('newPassword').value;if(!phone)return setAuthStatus('Enter a valid mobile number.',true);if(!code)return setAuthStatus('Enter your recovery code.',true);if(!validPassword(password))return setAuthStatus('Use at least 8 characters for your new password.',true);$('recoverBtn').disabled=true;setAuthStatus('Resetting password…');try{const {ok,data}=await phoneAuth({action:'recover',phone,recovery_code:code,new_password:password});if(!ok){if(data.error==='RECOVERY_LOCKED')return setAuthStatus('Too many attempts. Try again in 15 minutes.',true);if(data.error==='INVALID_RECOVERY')return setAuthStatus('Mobile number or recovery code is incorrect.',true);return setAuthStatus('Could not reset the password. Please try again.',true)}await acceptSession(data.session);if(data.recovery_code)showRecoveryCode(data.recovery_code)}catch(e){console.error(e);setAuthStatus('Could not reset the password. Please try again.',true)}finally{$('recoverBtn').disabled=false}}
 async function adminLogin(){const email=$('adminEmail').value.trim().toLowerCase(),password=$('adminPassword').value;if(!email||!validPassword(password))return setAuthStatus('Enter your admin email and password.',true);$('adminLoginBtn').disabled=true;setAuthStatus('Signing in…');const {error}=await supabase.auth.signInWithPassword({email,password});$('adminLoginBtn').disabled=false;if(error)setAuthStatus('Admin email or password is incorrect.',true)}
+function setAdminRecoveryStatus(message,bad=false){const el=$('adminRecoveryStatus');el.textContent=message;el.classList.remove('hidden','bad');if(bad)el.classList.add('bad')}
+function clearAdminRecoveryStatus(){const el=$('adminRecoveryStatus');el.textContent='';el.classList.add('hidden');el.classList.remove('bad')}
+function setAdminRecoveryConfirmation(confirmed){state.adminRecoveryConfirmed=confirmed;const btn=$('adminRecoveryConfirmBtn');btn.setAttribute('aria-pressed',String(confirmed));btn.classList.toggle('enabled',confirmed);btn.textContent=confirmed?'Identity verification confirmed ✓':'Confirm identity was verified'}
+function resetAdminRecoveryForm(){$('adminRecoveryPhone').value='';$('adminVerificationReference').value='';state.adminRecoveryRequestId=null;$('adminRecoveryBtn').disabled=false;setAdminRecoveryConfirmation(false);clearAdminRecoveryStatus()}
+function invalidateAdminRecoveryAccess(){state.adminRecoveryAccessSeq++;state.adminRecoveryAccessUserId=null;$('adminRecoveryPanel').classList.add('hidden');resetAdminRecoveryForm()}
+async function requestAdminRecovery(session, payload){
+  const response=await fetch(`${SUPABASE_URL}/functions/v1/admin-recovery`,{
+    method:payload?'POST':'GET',
+    cache:'no-store',
+    headers:{'Content-Type':'application/json',apikey:SUPABASE_KEY,Authorization:`Bearer ${session.access_token}`},
+    body:payload?JSON.stringify(payload):undefined
+  });
+  return {ok:response.ok,status:response.status,data:await response.json().catch(()=>null)};
+}
 
-$('loginTab').onclick=()=>showAuth('login');$('signupTab').onclick=()=>showAuth('signup');$('forgotBtn').onclick=()=>showAuth('recover');$('backToLoginBtn').onclick=()=>showAuth('login');$('adminModeBtn').onclick=()=>showAuth('admin');$('backFromAdminBtn').onclick=()=>showAuth('login');$('loginBtn').onclick=login;$('signupBtn').onclick=signup;$('recoverBtn').onclick=recover;$('adminLoginBtn').onclick=adminLogin;
+async function refreshAdminRecoveryAccess(){
+  const userId=state.user?.id;
+  if(!userId||state.profile?.role!=='admin')return invalidateAdminRecoveryAccess();
+  const seq=++state.adminRecoveryAccessSeq;
+  const isCurrent=()=>state.user?.id===userId&&seq===state.adminRecoveryAccessSeq;
+  try{
+    const {data,error}=await supabase.auth.getSession();
+    const session=data?.session;
+    if(!isCurrent())return;
+    if(error||!session?.access_token||session.user?.id!==userId)return invalidateAdminRecoveryAccess();
+    const result=await requestAdminRecovery(session);
+    if(!isCurrent())return;
+    if(!result.ok||result.data?.allowed!==true)return invalidateAdminRecoveryAccess();
+    state.adminRecoveryAccessUserId=userId;
+    $('adminRecoveryPanel').classList.remove('hidden');
+  }catch{if(isCurrent())invalidateAdminRecoveryAccess()}
+}
+
+async function adminResetRecoveryCode(){
+  if(state.adminRecoveryRequestId)return;
+  const userId=state.user?.id;
+  if(!userId||state.adminRecoveryAccessUserId!==userId||state.profile?.role!=='admin')return invalidateAdminRecoveryAccess();
+  const phone=cleanPhone($('adminRecoveryPhone').value);
+  const reference=$('adminVerificationReference').value.trim();
+  if(!phone)return setAdminRecoveryStatus('Enter the employee’s valid registered mobile number.',true);
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(reference))return setAdminRecoveryStatus('Enter a case reference with 3 to 64 letters, numbers, periods, hyphens or underscores.',true);
+  if(!state.adminRecoveryConfirmed)return setAdminRecoveryStatus('Confirm that the employee’s identity was verified.',true);
+
+  const requestId=crypto.randomUUID();
+  state.adminRecoveryRequestId=requestId;
+  $('adminRecoveryBtn').disabled=true;
+  setAdminRecoveryStatus('Resetting recovery code…');
+  const isCurrent=()=>state.user?.id===userId&&state.adminRecoveryRequestId===requestId&&state.adminRecoveryAccessUserId===userId;
+  try{
+    const {data,error}=await supabase.auth.getSession();
+    const session=data?.session;
+    if(!isCurrent())return;
+    if(error||!session?.access_token||session.user?.id!==userId)return setAdminRecoveryStatus('Your administrator session has expired. Sign in again.',true);
+    const result=await requestAdminRecovery(session,{
+      phone,verification_reference:reference,identity_verified:true,request_id:requestId
+    });
+    if(!isCurrent())return;
+    if(!result.ok){
+      if(result.status===403){toast('Recovery access is no longer available.');return invalidateAdminRecoveryAccess()}
+      if(result.status===401)return setAdminRecoveryStatus('Your administrator session has expired. Sign in again.',true);
+      const message={
+        RECOVERY_IN_PROGRESS:'A recovery or reset is in progress. Wait, then try again.',
+        RECOVERY_ACCOUNT_NOT_FOUND:'No employee recovery account matched that mobile number.',
+        REQUEST_ALREADY_USED:'This request was already used. Start a new reset to issue another code.'
+      }[result.data?.error];
+      return setAdminRecoveryStatus(message||'The reset could not be confirmed. Wait, then start a new reset if needed.',true);
+    }
+    const code=result.data?.recovery_code;
+    if(typeof code!=='string'||!code)return setAdminRecoveryStatus('No replacement code was returned. Wait, then start a new reset if needed.',true);
+    resetAdminRecoveryForm();
+    showRecoveryCode(code,{admin:true});
+    toast('Recovery code reset ✓');
+  }catch{
+    if(isCurrent())setAdminRecoveryStatus('The reset could not be confirmed. Check your connection and wait before retrying.',true);
+  }finally{
+    if(isCurrent()){
+      state.adminRecoveryRequestId=null;
+      $('adminRecoveryBtn').disabled=false;
+    }
+  }
+}
+
+$('loginTab').onclick=()=>showAuth('login');$('signupTab').onclick=()=>showAuth('signup');$('forgotBtn').onclick=()=>showAuth('recover');$('backToLoginBtn').onclick=()=>showAuth('login');$('adminModeBtn').onclick=()=>showAuth('admin');$('backFromAdminBtn').onclick=()=>showAuth('login');$('loginBtn').onclick=login;$('signupBtn').onclick=signup;$('recoverBtn').onclick=recover;$('adminLoginBtn').onclick=adminLogin;$('adminRecoveryConfirmBtn').onclick=()=>setAdminRecoveryConfirmation(!state.adminRecoveryConfirmed);$('adminRecoveryBtn').onclick=adminResetRecoveryCode;
 $('loginPassword').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('signupPassword2').addEventListener('keydown',e=>{if(e.key==='Enter')signup()});$('newPassword').addEventListener('keydown',e=>{if(e.key==='Enter')recover()});$('adminPassword').addEventListener('keydown',e=>{if(e.key==='Enter')adminLogin()});
-$('copyRecoveryBtn').onclick=async()=>{try{await navigator.clipboard.writeText($('shownRecoveryCode').value);toast('Recovery code copied ✓')}catch{toast('Select and copy the recovery code.')}};$('savedRecoveryBtn').onclick=()=>$('recoveryModal').classList.add('hidden');
+for(const id of ['adminRecoveryPhone','adminVerificationReference'])$(id).addEventListener('input',()=>setAdminRecoveryConfirmation(false));
+$('copyRecoveryBtn').onclick=async()=>{try{await navigator.clipboard.writeText($('shownRecoveryCode').value);toast('Recovery code copied ✓')}catch{toast('Select and copy the recovery code.')}};$('savedRecoveryBtn').onclick=clearRecoveryCode;
 
 function currentSession(){return state.sessions.find(s=>s.user_id===state.user?.id&&!s.ended_at)}
 function activeForSpace(id){return state.sessions.find(s=>s.space_id===id&&!s.ended_at)}
@@ -57,7 +140,7 @@ function minsSince(ts){return Math.max(0,Math.floor((Date.now()-new Date(ts).get
 function setSyncState(kind){const dot=$('liveDot'),label=$('liveLabel');dot.className='dot';if(kind==='live'){state.synced=true;label.textContent='LIVE · JUST NOW';$('offlineBanner').classList.add('hidden')}else if(kind==='syncing'){state.synced=false;label.textContent='SYNCING';dot.classList.add('warn')}else{state.synced=false;label.textContent='LIVE DATA UNAVAILABLE';dot.classList.add('bad');$('offlineBanner').classList.remove('hidden')}document.querySelectorAll('.spot.free,.mapSlot.free').forEach(b=>b.disabled=!state.synced||!state.online)}
 
 async function loadProfile(){if(!state.user)return;const {data,error}=await supabase.from('profiles').select('display_name,email,phone,role').eq('id',state.user.id).maybeSingle();if(error)console.error(error);state.profile=data||{display_name:'ParkPulse user',email:state.user.email||null,phone:state.user.phone||null,role:'employee'};renderIdentity();if(!state.profile.display_name||state.profile.display_name==='ParkPulse user')showNameSetup()}
-function renderIdentity(){const name=state.profile?.display_name||'ParkPulse user';$('hello').textContent=`Hey ${name==='ParkPulse user'?'there':name} 👋`;$('profileName').textContent=name;$('profileContact').textContent=state.profile?.phone||state.profile?.email||'';$('profileRole').textContent=state.profile?.role||'employee';$('avatar').textContent=(name[0]||'P').toUpperCase()}
+function renderIdentity(){const name=state.profile?.display_name||'ParkPulse user';$('hello').textContent=`Hey ${name==='ParkPulse user'?'there':name} 👋`;$('profileName').textContent=name;$('profileContact').textContent=state.profile?.phone||state.profile?.email||'';$('profileRole').textContent=state.profile?.role||'employee';$('avatar').textContent=(name[0]||'P').toUpperCase();refreshAdminRecoveryAccess()}
 function showNameSetup(){$('nameModal').classList.remove('hidden');setTimeout(()=>$('setupName').focus(),100)}
 async function saveName(){const name=$('setupName').value.trim();if(name.length<2)return toast('Enter your name.');$('saveNameBtn').disabled=true;const {error}=await supabase.rpc('set_my_display_name',{p_display_name:name});$('saveNameBtn').disabled=false;if(error)return toast('Could not save your name.');$('nameModal').classList.add('hidden');await loadProfile();toast('Welcome to ParkPulse ✓')}
 $('saveNameBtn').onclick=saveName;$('setupName').addEventListener('keydown',e=>{if(e.key==='Enter')saveName()});
@@ -75,10 +158,10 @@ $('carTab').onclick=()=>{state.parkingType='car';renderMap()};$('bikeTab').oncli
 async function claimCode(code){if(!state.synced||!state.online)return toast('Waiting for live data.');if(currentSession())return toast('You’re already parked.');state.claiming=code;renderHome();renderMap();let location;try{location=await getParkingLocation()}catch(error){state.claiming=null;renderAll();toast(locationErrorMessage(error));return}setSyncState('syncing');const {error}=await supabase.rpc('claim_space',{p_space_code:code,p_latitude:location.latitude,p_longitude:location.longitude,p_accuracy_m:location.accuracy});if(error){state.claiming=null;const m=String(error.message||error);if(m.includes('OUTSIDE_GEOFENCE'))toast('You need to be near the office to park.');else if(m.includes('LOCATION_ACCURACY_LOW'))toast('Your location is not accurate enough yet. Please try again.');else if(m.includes('SPACE_TAKEN'))toast('That spot was just taken. Refreshing…');else if(m.includes('ALREADY_PARKED'))toast('You’re already parked.');else if(m.includes('GEOFENCE_REQUIRED')||m.includes('LOCATION_REQUIRED'))toast('Location is required to park.');else toast('Could not park there.');await refreshLive();return}await refreshLive();state.claiming=null;toast(`${code} parked ✓`);setView('home')}
 async function releaseSpace(){if(!state.online)return toast('Reconnect before checking out.');setSyncState('syncing');const {error}=await supabase.rpc('release_my_space');toast(error?'Could not check out.':'Checked out ✓');await refreshLive()}
 
-$('locationPermissionBtn').onclick=enableLocationAccess;$('signOutBtn').onclick=()=>supabase.auth.signOut();$('refreshBtn').onclick=()=>refreshLive();
+$('locationPermissionBtn').onclick=enableLocationAccess;$('signOutBtn').onclick=()=>{clearRecoveryCode();invalidateAdminRecoveryAccess();supabase.auth.signOut()};$('refreshBtn').onclick=()=>refreshLive();
 function handleDeepLink(){const q=new URLSearchParams(location.search),p=q.get('park')||q.get('parking');if(p==='car'||p==='bike'){state.parkingType=p;setView('map');return true}return false}
 function resetAuthUI(){showAuth('login');['loginPassword','signupPassword','signupPassword2','recoveryCode','newPassword','adminPassword'].forEach(id=>{if($(id))$(id).value=''})}
-async function onSession(session,event){state.user=session?.user||null;if(!state.user){stopHeartbeat();state.location=null;setLocationPermissionUI(locationUsageEnabled()?'prompt':'disabled');$('syncOverlay').classList.add('hidden');$('authView').classList.remove('hidden');$('mainApp').classList.add('hidden');$('nameModal').classList.add('hidden');$('recoveryModal').classList.add('hidden');resetAuthUI();if(state.channel){supabase.removeChannel(state.channel);state.channel=null}return}$('authView').classList.add('hidden');$('mainApp').classList.remove('hidden');$('syncOverlay').classList.remove('hidden');if(event==='SIGNED_IN'||event==='INITIAL_SESSION')setView('home');await loadProfile();await refreshLocationPermissionStatus();subscribeRealtime();await refreshLive();startHeartbeat();prewarmLocation();$('syncOverlay').classList.add('hidden');handleDeepLink()}
+async function onSession(session,event){const nextUser=session?.user||null;if(state.user?.id!==nextUser?.id){clearRecoveryCode();invalidateAdminRecoveryAccess()}state.user=nextUser;if(!state.user){stopHeartbeat();state.profile=null;state.location=null;setLocationPermissionUI(locationUsageEnabled()?'prompt':'disabled');$('syncOverlay').classList.add('hidden');$('authView').classList.remove('hidden');$('mainApp').classList.add('hidden');$('nameModal').classList.add('hidden');clearRecoveryCode();resetAuthUI();if(state.channel){supabase.removeChannel(state.channel);state.channel=null}return}$('authView').classList.add('hidden');$('mainApp').classList.remove('hidden');$('syncOverlay').classList.remove('hidden');if(event==='SIGNED_IN'||event==='INITIAL_SESSION')setView('home');await loadProfile();await refreshLocationPermissionStatus();subscribeRealtime();await refreshLive();startHeartbeat();prewarmLocation();$('syncOverlay').classList.add('hidden');handleDeepLink()}
 supabase.auth.onAuthStateChange((event,session)=>{if(event==='INITIAL_SESSION'||event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='TOKEN_REFRESHED')onSession(session,event)});
 window.addEventListener('online',()=>{state.online=true;if(state.user)refreshLive()});window.addEventListener('offline',()=>{state.online=false;setSyncState('error')});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&state.user){refreshLive();refreshLocationPermissionStatus();prewarmLocation()}});window.addEventListener('pageshow',()=>{if(state.user){refreshLive();refreshLocationPermissionStatus();prewarmLocation()}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(console.error);

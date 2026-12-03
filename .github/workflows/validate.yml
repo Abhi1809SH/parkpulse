@@ -61,3 +61,8 @@ jobs:
 
       - name: Run ParkPulse static checks
         run: node scripts/validate-static.mjs
+
+      - name: Validate recovery Edge Functions
+        run: |
+          npx --yes deno@2.2.12 check --lock=supabase/functions/deno.lock --frozen supabase/functions/admin-recovery/index.ts supabase/functions/phone-auth/index.ts
+          npx --yes deno@2.2.12 test --lock=supabase/functions/deno.lock --frozen supabase/functions/admin-recovery/handler_test.ts

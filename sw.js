@@ -1,4 +1,4 @@
-const CACHE='parkpulse-v24';
+const CACHE='parkpulse-v25';
 const SHELL=['./','./index.html','./app.css','./app.js','./parking-location.js','./location-control.js','./notification-control.js','./update-control.js','./version.json','./manifest.webmanifest','./icon.svg'];
 
 self.addEventListener('install',event=>{

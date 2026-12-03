@@ -1,0 +1,7 @@
+project_id = "parkpulse"
+
+[functions.phone-auth]
+verify_jwt = false
+
+[functions.admin-recovery]
+verify_jwt = true
