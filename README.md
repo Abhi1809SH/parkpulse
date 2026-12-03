@@ -14,6 +14,14 @@ ParkPulse is a mobile-first installable workplace parking PWA for **5 car spaces
 - Password recovery uses a one-time recovery code shown when the account is created and rotated after a successful recovery.
 - Users can opt in to **Parking alerts** from Profile. Car parking alerts are sent after each manual car-space claim and checkout, including a dedicated parking-full alert.
 
+## Admin recovery-code reset
+
+In **Profile → Admin account recovery**, the designated ParkPulse administrator can replace a verified employee’s lost recovery code. Verify the employee through your approved process, enter their registered number and a case reference, and hand off the replacement privately. Use a reference only, without private verification details. The replacement is shown once, and the old code is invalidated. This action preserves the existing account and parking records.
+
+The server verifies the signed-in account and current ParkPulse admin role. The feature is disabled until `PARKPULSE_RECOVERY_ADMIN_ID` is set to the approved administrator’s existing Auth user ID in Supabase Edge Function secrets. It accepts one ID. Keep the ID out of frontend configuration and use `PARKPULSE_APP_ORIGIN` only if the app is served from a different trusted origin.
+
+For a reviewed release, apply the recovery migration to a staging copy of the ParkPulse schema first. Deploy and test `phone-auth`, then allow ten minutes after the cutover before deploying `admin-recovery` with JWT verification enabled. This gives workers running the older `phone-auth` version time to stop before the admin action can run. Publish the client after checking access for the designated administrator and denial for a second admin and a regular employee. Repeat the approved release steps in production. Disable admin recovery before rolling back `phone-auth` to a version that predates the lock.
+
 ## Parking notifications
 
 - Notifications are optional per device and can be enabled or disabled from **Profile → Parking alerts**.
@@ -39,3 +47,6 @@ ParkPulse is a mobile-first installable workplace parking PWA for **5 car spaces
 Every push to `main` runs `.github/workflows/validate.yml`, which checks JavaScript syntax, service-worker syntax, required DOM elements, Home-page landing behavior, privacy-safe occupancy access, location controls, notification controls, release/cache versions, and removal of obsolete OTP/invite-code UI.
 
 The GitHub Pages deployment workflow publishes the current `main` branch after changes are committed.
+
+Run `deno test supabase/functions/admin-recovery/handler_test.ts` to check recovery authorization, verification input, and one-time response behavior with test data.
+
