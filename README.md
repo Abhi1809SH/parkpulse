@@ -20,7 +20,7 @@ In **Profile → Admin account recovery**, the designated ParkPulse administrato
 
 The server verifies the signed-in account and current ParkPulse admin role. The feature is disabled until `PARKPULSE_RECOVERY_ADMIN_ID` is set to the approved administrator’s existing Auth user ID in Supabase Edge Function secrets. It accepts one ID. Keep the ID out of frontend configuration and use `PARKPULSE_APP_ORIGIN` only if the app is served from a different trusted origin.
 
-For a reviewed release, apply the recovery migration to a staging copy of the ParkPulse schema first. Deploy and test `phone-auth` before `admin-recovery` so both paths use the same database lock. Keep JWT verification enabled for `admin-recovery`. Allow ten minutes after the `phone-auth` cutover before configuring the designated administrator so any worker running the previous version has stopped. Publish the client after checking access for the designated administrator and denial for a second admin and a regular employee. Repeat the approved release steps in production. Disable admin recovery before rolling back `phone-auth` to a version that predates the lock.
+For a reviewed release, apply the recovery migration to a staging copy of the ParkPulse schema first. Deploy and test `phone-auth`, then allow ten minutes after the cutover before deploying `admin-recovery` with JWT verification enabled. This gives workers running the older `phone-auth` version time to stop before the admin action can run. Publish the client after checking access for the designated administrator and denial for a second admin and a regular employee. Repeat the approved release steps in production. Disable admin recovery before rolling back `phone-auth` to a version that predates the lock.
 
 ## Parking notifications
 
@@ -49,3 +49,4 @@ Every push to `main` runs `.github/workflows/validate.yml`, which checks JavaScr
 The GitHub Pages deployment workflow publishes the current `main` branch after changes are committed.
 
 Run `deno test supabase/functions/admin-recovery/handler_test.ts` to check recovery authorization, verification input, and one-time response behavior with test data.
+
