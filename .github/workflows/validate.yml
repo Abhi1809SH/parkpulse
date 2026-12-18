@@ -50,6 +50,9 @@ jobs:
       - name: Test strict parking geolocation
         run: node scripts/test-parking-location.mjs
 
+      - name: Test privacy-safe occupied-space names
+        run: node scripts/test-parking-occupant.mjs
+
       - name: Test automatic update flow
         run: node scripts/test-update-control.mjs
 

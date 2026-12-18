@@ -8,6 +8,7 @@ ParkPulse is a mobile-first installable workplace parking PWA for **5 car spaces
 - Sign in with mobile number and password.
 - Tap an available car or bike space to park.
 - Occupancy updates for other signed-in users through Supabase Realtime.
+- Occupied car and bike tiles show only the current occupant's first name.
 - Tap **Check out** when leaving.
 - Active parking is automatically cleared at 7:00 PM IST.
 - Completed parking history older than 30 days is cleaned up automatically.
@@ -39,7 +40,7 @@ For a reviewed release, apply the recovery migration to a staging copy of the Pa
 - Supabase Auth and Edge Function for phone-number-style password authentication without SMS.
 - PostgreSQL + RLS for profiles and parking data.
 - Atomic database RPCs prevent two people taking the same space and prevent one user holding two active spaces.
-- `parking_presence` exposes occupancy only; other employees' user/session IDs are not exposed to the client.
+- `parking_presence` exposes occupancy and only the current occupant's first name; other employees' user/session IDs, full names and parking history are not exposed to the client.
 - Push subscriptions are stored server-side and Web Push delivery is handled by a Supabase Edge Function. The private VAPID key is never exposed to the browser.
 
 ## Validation
@@ -49,4 +50,3 @@ Every push to `main` runs `.github/workflows/validate.yml`, which checks JavaScr
 The GitHub Pages deployment workflow publishes the current `main` branch after changes are committed.
 
 Run `deno test supabase/functions/admin-recovery/handler_test.ts` to check recovery authorization, verification input, and one-time response behavior with test data.
-

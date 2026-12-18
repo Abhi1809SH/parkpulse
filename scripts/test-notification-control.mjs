@@ -63,7 +63,7 @@ function makeSubscription(endpoint,applicationServerKey){
 }
 
 const source=fs.readFileSync('notification-control.js','utf8')
-  .replace(/^import \{ createClient \} from .*;\n/,'const createClient=globalThis.__testCreateClient;\n');
+  .replace(/^import \{ createClient \} from .*;\r?\n/,'const createClient=globalThis.__testCreateClient;\n');
 const notification=await import('data:text/javascript,'+encodeURIComponent(source));
 const currentKey=notification.urlBase64ToUint8Array(notification.VAPID_PUBLIC_KEY);
 const oldKey=new Uint8Array(currentKey);
